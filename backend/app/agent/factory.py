@@ -9,9 +9,16 @@ User isolation is injected here:
 Global capabilities (admin-managed):
 - /skills/ routes to the enabled-skills view; skills=["/skills/"] loads them
 - enabled MCP servers contribute tools via langchain-mcp-adapters
+
+The cache key fingerprints every build input (model config, skills flag, MCP
+configs, security settings, permission mode, sandbox, workdir), so a change
+takes effect on the next run with no explicit invalidation and only invalidates
+what it actually touches. The one exception is the user's knowledge base
+list, read from disk per build: the knowledge API bumps a per-user version.
 """
 
 import asyncio
+import json
 import platform
 from collections import OrderedDict
 from fnmatch import fnmatchcase
@@ -40,7 +47,7 @@ from app.core.config import settings
 from app.core.crypto import decrypt_secret
 from app.models import McpServer, ModelConfig, PermissionMode
 from app.services.knowledge import list_base_metas
-from app.services.mcp import load_enabled_tool_groups
+from app.services.mcp import load_enabled_tool_groups, servers_fingerprint
 from app.services.model_providers import merge_model_kwargs, thinking_kwargs
 from app.services.skills import enabled_view_dir
 
@@ -66,8 +73,8 @@ def _mcp_prompt_section(groups: dict[str, list]) -> str:
 def _knowledge_prompt_section(metas: list[dict]) -> str:
     """Describe the knowledge feature so the model never guesses its state.
 
-    Base names are baked in at build time; the knowledge API bumps
-    capabilities on create/rename/delete so cached agents stay accurate.
+    Base names are baked in at build time; the knowledge API bumps the user's
+    cache version on create/rename/delete so cached agents stay accurate.
     With no bases the tool still exists and answers authoritatively —
     without this section the model tends to "investigate" stale source
     copies in the workspace and hallucinate the feature's absence.
@@ -190,12 +197,16 @@ class AgentFactory:
         self.checkpointer = checkpointer
         self.store = store
         self.max_cached = max_cached
-        self.capabilities_version = 0
+        self._kb_versions: dict[int, int] = {}
         self._cache: OrderedDict[tuple, Any] = OrderedDict()
 
-    def bump_capabilities(self) -> None:
-        """Invalidate cached agents after skill / MCP / security changes."""
-        self.capabilities_version += 1
+    def bump_knowledge(self, user_id: int) -> None:
+        """Invalidate the user's cached agents after a knowledge base change.
+
+        Base names are baked into the system prompt at build time and live on
+        disk, so they are versioned per user rather than fingerprinted per call.
+        """
+        self._kb_versions[user_id] = self._kb_versions.get(user_id, 0) + 1
 
     async def get(
         self,
@@ -209,16 +220,20 @@ class AgentFactory:
         workdir: str = "",
     ) -> Any:
         security = security or {}
-        # Sandbox mode is part of the cache key: toggling it (or the image
-        # becoming ready) rebuilds the agent on the next run. So is the
-        # workdir: backends are built around it.
+        # Every build input is part of the key, so toggling one rebuilds the
+        # agent on the next run (sandbox readiness too, since sandboxed depends
+        # on it) and nothing else is invalidated. The workdir is included
+        # because backends are built around it.
         sandboxed = security.get("sandbox_enabled", True) and await ensure_sandbox_ready()
         key = (
             user_id,
             conversation_id,
             config.id,
             config.updated_at.isoformat() if config.updated_at else "",
-            self.capabilities_version,
+            skills_enabled,
+            servers_fingerprint(mcp_servers or []),
+            self._kb_versions.get(user_id, 0),
+            json.dumps(security, sort_keys=True, separators=(",", ":")),
             permission_mode,
             sandboxed,
             workdir,

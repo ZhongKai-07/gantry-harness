@@ -332,6 +332,7 @@ async def start_chat(
             conversation_id=conv.id,
             message_id=assistant_msg.id,
             user_id=user.id,
+            permission_mode=permission_mode or conv.permission_mode,
         )
         handle.finalize = _make_finalize(handle, translator)
         manager.register(handle)
@@ -402,19 +403,25 @@ async def resume_run(
             graph_input = Command(resume=body.answer or "")
         else:
             requests = payload.get("requests", [])
-            if body.decision == "approve":
-                decision: dict = {"type": "approve"}
-            elif body.decision == "edit":
-                decision = {
+            if body.decision == "edit" and body.edit_index >= len(requests):
+                raise InvalidInput("edit_index 超出待审批请求的范围")
+            # Batched mode answers every gated call of the turn by position: the
+            # edited index gets the reviewer's action and the rest are approved
+            # as shown; a reject applies to all.
+            decisions: list[dict] = [{"type": "approve"}] * max(len(requests), 1)
+            if body.decision == "edit":
+                edited = requests[body.edit_index]
+                decisions[body.edit_index] = {
                     "type": "edit",
                     "edited_action": {
-                        "name": requests[0]["tool_name"] if requests else "",
+                        "name": edited["tool_name"],
                         "args": body.edited_args or {},
                     },
                 }
-            else:
-                decision = {"type": "reject", "message": body.answer or "用户拒绝了该操作"}
-            decisions = [decision] * max(len(requests), 1)
+            elif body.decision == "reject":
+                decisions = [
+                    {"type": "reject", "message": body.answer or "用户拒绝了该操作"}
+                ] * len(decisions)
             # per_call mode answers a single Decision; batched mode wraps in HITLResponse.
             resume_value = (
                 decisions[0] if payload.get("per_call") else {"decisions": decisions}
@@ -432,7 +439,9 @@ async def resume_run(
         # the same interrupt so the user can retry, instead of a resolved card
         # on a RUNNING handle that will never get a task.
         model_config = await resolve_chat_model(db, conv)
-        agent = await _get_agent(db, factory, user, conv, model_config)
+        # Same approval mode as the run started with (scheduled runs override
+        # the conversation's), so answering never changes the policy mid-run.
+        agent = await _get_agent(db, factory, user, conv, model_config, handle.permission_mode)
         if not handle.active:
             # stop() finalized the run while the agent was being rebuilt.
             raise Conflict("回答已停止")

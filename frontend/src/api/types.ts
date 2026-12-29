@@ -128,6 +128,8 @@ export type Block =
       prompt?: string;
       questions?: string[];
       requests?: ApprovalRequest[];
+      /** 后端内部标记（决定应答格式），前端不读取。 */
+      per_call?: boolean;
       /** recursion_limit: 本次运行的步数上限与已发生的工具调用数。 */
       limit?: number;
       tool_calls?: number;
@@ -300,6 +302,7 @@ export type SSEEvent =
         prompt?: string;
         questions?: string[];
         requests?: ApprovalRequest[];
+        per_call?: boolean;
         limit?: number;
         tool_calls?: number;
       };

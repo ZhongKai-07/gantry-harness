@@ -227,13 +227,13 @@ class DockerSandbox(FilesystemBackend, SandboxBackendProtocol):
             raise ValueError(msg)
         return effective
 
-        def execute(self, command: str, *, timeout: int | None = None) -> ExecuteResponse:
-            """Sync entry point required by SandboxBackendProtocol.
+    def execute(self, command: str, *, timeout: int | None = None) -> ExecuteResponse:
+        """Sync entry point required by SandboxBackendProtocol.
 
-            The agent runtime is fully async and goes through ``aexecute``; this
-            wrapper serves synchronous callers (no running event loop).
-            """
-            return asyncio.run(self.aexecute(command, timeout=timeout))
+        The agent runtime is fully async and goes through ``aexecute``; this
+        wrapper serves synchronous callers (no running event loop).
+        """
+        return asyncio.run(self.aexecute(command, timeout=timeout))
 
     async def aexecute(
         self, command: str, *, timeout: int | None = None

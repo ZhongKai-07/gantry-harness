@@ -2,8 +2,8 @@
 
 An assistant message renders as an ordered list of blocks, persisted in
 ``messages.blocks_json`` and streamed over SSE. The frontend's ``Block``
-union in ``frontend/src/api/types.ts`` mirrors these definitions; keep both
-sides in sync when adding a block type or field.
+union in ``frontend/src/api/types.ts`` mirrors these definitions;
+``tests/test_block_contract.py`` fails when the two sides drift apart.
 
 Common shape: every block carries ``id`` (``b1``, ``b2``, ... stable within
 one message) and ``type``; blocks spawned inside a subagent additionally
@@ -102,6 +102,7 @@ class InterruptBlock(_BlockBase):
     prompt: NotRequired[str]
     questions: NotRequired[list[str]]
     requests: NotRequired[list[ApprovalRequest]]
+    per_call: NotRequired[bool]  # single request answered with one Decision
     limit: NotRequired[int]  # enforced step ceiling
     tool_calls: NotRequired[int]  # tool cards so far, for the card summary
     resolved: bool

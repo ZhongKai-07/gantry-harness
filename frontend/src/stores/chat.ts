@@ -68,7 +68,7 @@ export interface ChatState {
   resumeInterrupt: (
     interruptId: string,
     decision: 'approve' | 'reject' | 'edit' | 'answer',
-    extra?: { answer?: string; edited_args?: Record<string, unknown> },
+    extra?: { answer?: string; edited_args?: Record<string, unknown>; edit_index?: number },
   ) => Promise<void>;
   newChat: () => void;
 }
@@ -694,6 +694,7 @@ export const useChat = create<ChatState>((set, get) => {
           decision,
           answer: extra?.answer ?? null,
           edited_args: extra?.edited_args ?? null,
+          edit_index: extra?.edit_index ?? 0,
         },
         true,
       );

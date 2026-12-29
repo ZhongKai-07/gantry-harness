@@ -890,6 +890,13 @@ body {
   word-break: break-all;
 }
 
+/* 参数块下方的「修改参数」入口：每条请求各一个，编辑只作用于本行。 */
+.interrupt-edit {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 4px;
+}
+
 /* 步数上限卡片：文本行下方的白底数据胶囊（与参数块同一套边框色，
    数值取琥珀深色，与 warning 标题同色系）。 */
 .interrupt-stats {

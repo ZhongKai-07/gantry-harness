@@ -3,9 +3,8 @@
 from fastapi import APIRouter, Depends
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.agent.factory import AgentFactory
 from app.core.config import settings
-from app.core.deps import get_agent_factory, require_admin
+from app.core.deps import require_admin
 from app.db import get_db
 from app.models import User
 from app.schemas import SecuritySettings, SystemSettingsOut, SystemSettingsUpdate
@@ -49,7 +48,6 @@ async def read_security_settings(
 @router.put("/security", response_model=SecuritySettings)
 async def update_security_settings(
     body: SecuritySettings,
-    factory: AgentFactory = Depends(get_agent_factory),
     db: AsyncSession = Depends(get_db),
     admin: User = Depends(require_admin),
 ):
@@ -58,6 +56,4 @@ async def update_security_settings(
     if settings.demo_mode:
         data["sandbox_enabled"] = True
     await set_setting(db, "security_settings", data, admin.id)
-    # Cached agents bake in interrupt rules; rebuild them on next run.
-    factory.bump_capabilities()
     return SecuritySettings.model_validate(data)

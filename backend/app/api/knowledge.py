@@ -2,8 +2,8 @@
 
 Bases are file-backed (see services.knowledge); app.db is only read to
 resolve the admin-managed default embedding model. Creating / renaming /
-deleting a base bumps the agent factory cache because the search tool and
-its prompt section are baked in at build time.
+deleting a base bumps the owner's agent cache version because the search
+tool's prompt section is baked in at build time.
 """
 
 import asyncio
@@ -74,7 +74,7 @@ async def create_base(
         body.description.strip(),
         graph_enabled=body.graph_enabled,
     )
-    factory.bump_capabilities()
+    factory.bump_knowledge(user.id)
     return _base_out(meta, await kb.get_embedding_config(db))
 
 
@@ -104,7 +104,7 @@ async def update_base(
         body.description.strip() if body.description is not None else None,
         graph_enabled=body.graph_enabled,
     )
-    factory.bump_capabilities()
+    factory.bump_knowledge(user.id)
     return _base_out(meta, await kb.get_embedding_config(db))
 
 
@@ -115,7 +115,7 @@ async def delete_base(
     user: User = Depends(get_current_user),
 ):
     await kb.delete_base(user.id, kb_id)
-    factory.bump_capabilities()
+    factory.bump_knowledge(user.id)
 
 
 @router.post("/{kb_id}/documents", response_model=KnowledgeDocOut, status_code=201)

@@ -6,8 +6,7 @@ from fastapi import APIRouter, Depends, HTTPException, UploadFile, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.agent.factory import AgentFactory
-from app.core.deps import get_agent_factory, get_current_user, require_admin
+from app.core.deps import get_current_user, require_admin
 from app.db import get_db
 from app.models import Skill, User
 from app.schemas import SkillContentOut, SkillOut
@@ -39,7 +38,6 @@ async def list_skills(
 @router.post("", response_model=SkillOut, status_code=201)
 async def upload_skill(
     file: UploadFile,
-    factory: AgentFactory = Depends(get_agent_factory),
     db: AsyncSession = Depends(get_db),
     admin: User = Depends(require_admin),
 ):
@@ -58,7 +56,6 @@ async def upload_skill(
     await db.commit()
     await db.refresh(skill)
     await _sync_view(db)
-    factory.bump_capabilities()
     return skill
 
 
@@ -79,7 +76,6 @@ async def get_skill_content(
 async def toggle_skill(
     skill_id: int,
     enabled: bool,
-    factory: AgentFactory = Depends(get_agent_factory),
     db: AsyncSession = Depends(get_db),
     _: User = Depends(require_admin),
 ):
@@ -90,14 +86,12 @@ async def toggle_skill(
     await db.commit()
     await db.refresh(skill)
     await _sync_view(db)
-    factory.bump_capabilities()
     return skill
 
 
 @router.delete("/{skill_id}", status_code=204)
 async def delete_skill(
     skill_id: int,
-    factory: AgentFactory = Depends(get_agent_factory),
     db: AsyncSession = Depends(get_db),
     _: User = Depends(require_admin),
 ):
@@ -108,4 +102,3 @@ async def delete_skill(
     await db.delete(skill)
     await db.commit()
     await _sync_view(db)
-    factory.bump_capabilities()

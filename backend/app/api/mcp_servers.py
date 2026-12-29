@@ -4,8 +4,7 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.agent.factory import AgentFactory
-from app.core.deps import get_agent_factory, get_current_user, require_admin
+from app.core.deps import get_current_user, require_admin
 from app.db import get_db
 from app.models import McpServer, Role, User
 from app.schemas import (
@@ -69,7 +68,6 @@ async def test_config(
 @router.post("", response_model=McpServerOut, status_code=201)
 async def create_server(
     body: McpServerCreate,
-    factory: AgentFactory = Depends(get_agent_factory),
     db: AsyncSession = Depends(get_db),
     admin: User = Depends(require_admin),
 ):
@@ -87,7 +85,6 @@ async def create_server(
     db.add(server)
     await db.commit()
     await db.refresh(server)
-    factory.bump_capabilities()
     return server
 
 
@@ -95,7 +92,6 @@ async def create_server(
 async def update_server(
     server_id: int,
     body: McpServerUpdate,
-    factory: AgentFactory = Depends(get_agent_factory),
     db: AsyncSession = Depends(get_db),
     _: User = Depends(require_admin),
 ):
@@ -109,21 +105,18 @@ async def update_server(
         setattr(server, field, value)
     await db.commit()
     await db.refresh(server)
-    factory.bump_capabilities()
     return server
 
 
 @router.delete("/{server_id}", status_code=204)
 async def delete_server(
     server_id: int,
-    factory: AgentFactory = Depends(get_agent_factory),
     db: AsyncSession = Depends(get_db),
     _: User = Depends(require_admin),
 ):
     server = await _get_or_404(db, server_id)
     await db.delete(server)
     await db.commit()
-    factory.bump_capabilities()
 
 
 @router.post("/{server_id}/test", response_model=McpTestResult)

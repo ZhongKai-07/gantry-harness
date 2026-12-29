@@ -211,6 +211,8 @@ class ResumeRequest(BaseModel):
     interrupt_id: str
     decision: InterruptDecision
     edited_args: dict[str, Any] | None = None
+    # A batched approval lists several requests; the edit applies to this one.
+    edit_index: int = Field(default=0, ge=0)
     answer: str | None = None
 
 

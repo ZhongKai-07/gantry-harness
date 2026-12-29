@@ -1,7 +1,9 @@
 """MCP server connections: config validation, tool loading, connectivity test."""
 
 import asyncio
+import json
 import logging
+import time
 from typing import Any
 
 from app.models import McpServer
@@ -10,6 +12,13 @@ from app.schemas import McpTestResult, McpToolInfo, McpToolsResult
 log = logging.getLogger(__name__)
 
 CONNECT_TIMEOUT = 15
+# A successful tool list is reused for this long across agent rebuilds (every
+# new conversation, restart or capability change rebuilds). The adapter's tool
+# objects are stateless -- it opens a fresh session per call -- so sharing them
+# across agents is safe. Failures are never cached: a down server is retried
+# on the next build, as before.
+TOOL_CACHE_TTL = 600.0
+_tool_cache: dict[str, tuple[float, list]] = {}
 
 
 def validate_config(transport: str, config: dict[str, Any]) -> None:
@@ -37,23 +46,52 @@ async def _tools_from_connection(name: str, transport: str, config: dict) -> lis
     return await asyncio.wait_for(client.get_tools(), timeout=CONNECT_TIMEOUT)
 
 
+def server_fingerprint(server: McpServer) -> str:
+    """Canonical JSON of everything that changes a server's tools or prompt
+    section; keys the tool cache and rolls up into the agent cache key."""
+    return json.dumps(
+        [
+            server.id,
+            server.name,
+            server.transport,
+            server.config_json,
+            server.updated_at.isoformat() if server.updated_at else None,
+        ],
+        sort_keys=True,
+        separators=(",", ":"),
+    )
+
+
+def servers_fingerprint(servers: list[McpServer]) -> str:
+    return json.dumps(sorted(server_fingerprint(s) for s in servers))
+
+
 async def load_enabled_tool_groups(servers: list[McpServer]) -> dict[str, list]:
     """Load tools from enabled servers concurrently, grouped by server name;
     a broken server never blocks chat, and slow servers don't stack their
-    connect timeouts. Empty groups (unavailable servers) are omitted."""
+    connect timeouts. Empty groups (unavailable servers) are omitted.
+
+    Successful tool lists are cached per server config, so a rebuild reconnects
+    only to servers whose config changed or whose cache entry expired."""
 
     async def _load(server: McpServer) -> list:
         # stdio 协议已禁用；库中若有使用它的记录则跳过加载。
         if server.transport == "stdio":
             log.warning("MCP server '%s' uses disabled stdio transport, skipped", server.name)
             return []
+        fingerprint = server_fingerprint(server)
+        cached = _tool_cache.get(fingerprint)
+        if cached is not None and time.monotonic() - cached[0] < TOOL_CACHE_TTL:
+            return cached[1]
         try:
-            return await _tools_from_connection(
+            tools = await _tools_from_connection(
                 server.name, server.transport, server.config_json
             )
         except Exception as exc:  # noqa: BLE001 - degrade gracefully per server
             log.warning("MCP server '%s' unavailable: %s", server.name, exc)
             return []
+        _tool_cache[fingerprint] = (time.monotonic(), tools)
+        return tools
 
     groups = await asyncio.gather(*(_load(s) for s in servers))
     return {s.name: g for s, g in zip(servers, groups) if g}

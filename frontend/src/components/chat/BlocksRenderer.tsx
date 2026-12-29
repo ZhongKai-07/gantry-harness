@@ -2,6 +2,7 @@ import {
   BulbOutlined,
   CheckCircleFilled,
   ClockCircleOutlined,
+  EditOutlined,
   LoadingOutlined,
   QuestionCircleOutlined,
   SafetyOutlined,
@@ -219,6 +220,8 @@ const InterruptCard = memo(function InterruptCard({
     : [];
   const [answers, setAnswers] = useState<string[]>(() => questions.map(() => ''));
   const [editOpen, setEditOpen] = useState(false);
+  // 批量审批时「修改参数」只作用于点中的那条请求，后端按 edit_index 替换。
+  const [editIndex, setEditIndex] = useState(0);
   const [editJson, setEditJson] = useState('');
   const [submitting, setSubmitting] = useState(false);
 
@@ -233,7 +236,7 @@ const InterruptCard = memo(function InterruptCard({
 
   const act = async (
     decision: 'approve' | 'reject' | 'edit' | 'answer',
-    extra?: { answer?: string; edited_args?: Record<string, unknown> },
+    extra?: { answer?: string; edited_args?: Record<string, unknown>; edit_index?: number },
   ) => {
     if (submitting) return;
     setSubmitting(true);
@@ -412,20 +415,28 @@ const InterruptCard = memo(function InterruptCard({
                   </span>
                 </div>
                 <pre className="interrupt-args">{JSON.stringify(req.args, null, 2)}</pre>
+                {!block.resolved && (
+                  <div className="interrupt-edit">
+                    <Button
+                      type="link"
+                      size="small"
+                      icon={<EditOutlined />}
+                      loading={submitting}
+                      onClick={() => {
+                        setEditIndex(i);
+                        setEditJson(JSON.stringify(req.args, null, 2));
+                        setEditOpen(true);
+                      }}
+                    >
+                      修改参数
+                    </Button>
+                  </div>
+                )}
               </div>
             ))}
             {!block.resolved && (
               // 次要操作在左、主操作在最右，与提问 / 超限卡片的按钮排布一致。
               <Flex gap={8} justify="flex-end">
-                <Button
-                  loading={submitting}
-                  onClick={() => {
-                    setEditJson(JSON.stringify(block.requests?.[0]?.args ?? {}, null, 2));
-                    setEditOpen(true);
-                  }}
-                >
-                  修改参数
-                </Button>
                 <Button danger loading={submitting} onClick={() => act('reject')}>
                   拒绝
                 </Button>
@@ -435,14 +446,14 @@ const InterruptCard = memo(function InterruptCard({
               </Flex>
             )}
             <Modal
-              title="修改工具参数"
+              title={`修改工具参数${(block.requests?.length ?? 0) > 1 ? `（第 ${editIndex + 1} 条请求）` : ''}`}
               open={editOpen}
               onCancel={() => setEditOpen(false)}
               onOk={() => {
                 try {
                   const args = JSON.parse(editJson);
                   setEditOpen(false);
-                  void act('edit', { edited_args: args });
+                  void act('edit', { edited_args: args, edit_index: editIndex });
                 } catch {
                   message.error('参数不是合法 JSON');
                 }

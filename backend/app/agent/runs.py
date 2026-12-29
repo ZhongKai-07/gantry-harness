@@ -40,6 +40,10 @@ class RunHandle:
     message_id: int
     user_id: int = 0
     status: str = RunStatus.RUNNING
+    # Effective approval mode of THIS run (a scheduled run overrides the
+    # conversation's): resume must rebuild the agent with the same mode, so
+    # the policy never changes mid-run.
+    permission_mode: str | None = None
     finalize: FinalizeFn | None = None
     task: asyncio.Task | None = None
     buffer: list[dict] = field(default_factory=list)
