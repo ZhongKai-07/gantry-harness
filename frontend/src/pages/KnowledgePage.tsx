@@ -225,9 +225,18 @@ export default function KnowledgePage() {
             上传文档构建私有知识库，Agent 通过 search_knowledge 检索增强回答。点击卡片管理文档
           </Typography.Text>
         </div>
-        <Button type="primary" icon={<PlusOutlined />} onClick={() => setCreateOpen(true)}>
-          创建知识库
-        </Button>
+        <Tooltip title={demoMode ? '演示模式下不可创建' : ''}>
+          <span>
+            <Button
+              type="primary"
+              icon={<PlusOutlined />}
+              disabled={demoMode}
+              onClick={() => setCreateOpen(true)}
+            >
+              创建知识库
+            </Button>
+          </span>
+        </Tooltip>
       </Flex>
 
       {bases.length === 0 && !loading ? (
@@ -307,6 +316,7 @@ export default function KnowledgePage() {
         title="创建知识库"
         open={createOpen}
         confirmLoading={creating}
+        okButtonProps={{ disabled: demoMode }}
         onOk={() => void create()}
         onCancel={() => setCreateOpen(false)}
         destroyOnHidden

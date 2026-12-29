@@ -4,14 +4,19 @@ Bases are file-backed (see services.knowledge); app.db is only read to
 resolve the admin-managed default embedding model. Creating / renaming /
 deleting a base bumps the owner's agent cache version because the search
 tool's prompt section is baked in at build time.
+
+Demo mode: creating and renaming are refused here as a server-side backstop
+(the page disables the entry points); upload / delete / reindex remain
+frontend-only restrictions, matching the other demo-mode pages.
 """
 
 import asyncio
 
-from fastapi import APIRouter, Depends, UploadFile
+from fastapi import APIRouter, Depends, HTTPException, UploadFile, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agent.factory import AgentFactory
+from app.core.config import settings
 from app.core.deps import get_agent_factory, get_current_user
 from app.db import get_db
 from app.models import User
@@ -67,6 +72,8 @@ async def create_base(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
+    if settings.demo_mode:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "演示模式下不支持创建知识库")
     meta = await kb.create_base(
         db,
         user.id,
@@ -96,6 +103,10 @@ async def update_base(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
+    # No rename UI exists; this only closes direct API calls that would let a
+    # demo visitor deface the shared bases (e.g. the name of an existing one).
+    if settings.demo_mode:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "演示模式下不支持修改知识库")
     meta = await kb.update_base(
         db,
         user.id,
