@@ -23,6 +23,8 @@
 
 https://gitee.com/ai-agents/minimal-harness.git
 
+![输入图片说明](docs/agent-core-loop.png	 "屏幕截图")
+
 ## 部署资源
 
 - **资源要求**：2 核 CPU / 2 GB 内存即可部署运行，轻量低耗。
