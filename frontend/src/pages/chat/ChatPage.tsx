@@ -33,8 +33,10 @@ import type { Message, PermissionMode, UploadedFile } from '../../api/types';
 import { useChat } from '../../stores/chat';
 import logo from '../../../logo.png';
 
-const IMAGE_ACCEPT = '.png,.jpg,.jpeg,.webp,.gif';
-const DOC_ACCEPT = '.pdf,.txt,.md,.docx';
+// accept 同时声明 MIME 与扩展名：Linux 的 GTK/portal 文件选择器对纯扩展名
+// 过滤不稳定（text/markdown 等 MIME 反查失败时 .txt/.md 会被滤掉）。
+const IMAGE_ACCEPT = 'image/png,image/jpeg,image/webp,image/gif,.png,.jpg,.jpeg,.webp,.gif';
+const DOC_ACCEPT = 'application/pdf,text/plain,text/markdown,.pdf,.txt,.md,.docx';
 
 // Below this width the inline file panel would squeeze the chat column,
 // so it moves into a Drawer opened from the chat header.

@@ -441,7 +441,9 @@ export default function KnowledgePage() {
                 <Tooltip title={demoMode ? '演示模式下不可上传' : ''}>
                   <span>
                     <Upload
-                      accept=".pdf,.txt,.md,.docx"
+                      // MIME+扩展名双写：纯扩展名在 Linux GTK/portal 选择器下
+                      // 会把 .txt/.md 过滤掉。
+                      accept="application/pdf,text/plain,text/markdown,.pdf,.txt,.md,.docx"
                       showUploadList={false}
                       disabled={demoMode || detail.needs_reindex}
                       beforeUpload={(file) => {

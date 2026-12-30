@@ -250,6 +250,8 @@ export const useChat = create<ChatState>((set, get) => {
           status: 'stopped',
           blocks_json: settleRunningBlocks(m.blocks_json ?? [], 'stopped'),
         }));
+        // 主动停止同样是本轮结束：标题/排序可能已变，与 run_done 同步刷新。
+        void get().loadConversations();
         break;
       case 'run_error':
         set(() => ({ runStatus: 'idle' }));
@@ -259,6 +261,7 @@ export const useChat = create<ChatState>((set, get) => {
           error: ev.payload.message,
           blocks_json: settleRunningBlocks(m.blocks_json ?? [], 'error'),
         }));
+        void get().loadConversations();
         break;
     }
   };
@@ -280,6 +283,8 @@ export const useChat = create<ChatState>((set, get) => {
         runStatus: 'idle',
         msgHasMore: messages.length === limit,
       });
+      // 断线期间列表可能已旧（重启后端时定时任务可能跑过）：一并重拉。
+      void get().loadConversations();
     } catch {
       set({ runStatus: 'idle' });
     }
