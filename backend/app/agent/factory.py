@@ -57,7 +57,11 @@ def _mcp_prompt_section(groups: dict[str, list]) -> str:
 
     langchain-mcp-adapters injects MCP tools under their bare names (no
     mcp__ prefix), so without this section the model tends to misidentify
-    them as platform built-ins when asked about tool provenance.
+    them as platform built-ins when asked about tool provenance. The names
+    listed here are read off the tool objects themselves, which
+    ``load_enabled_tool_groups`` has already renamed to the OpenAI charset
+    (dots etc. become underscores), so the prompt can never drift from the
+    bound tool list.
     """
     if not groups:
         return ""

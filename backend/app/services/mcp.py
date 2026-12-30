@@ -3,6 +3,7 @@
 import asyncio
 import json
 import logging
+import re
 import time
 from typing import Any
 
@@ -16,9 +17,19 @@ CONNECT_TIMEOUT = 15
 # new conversation, restart or capability change rebuilds). The adapter's tool
 # objects are stateless -- it opens a fresh session per call -- so sharing them
 # across agents is safe. Failures are never cached: a down server is retried
-# on the next build, as before.
+# on the next build, as before. The cache always holds the server's raw names;
+# model-facing renames are applied per load on copies (see _dedupe_tool_names).
 TOOL_CACHE_TTL = 600.0
 _tool_cache: dict[str, tuple[float, list]] = {}
+
+# OpenAI-compatible APIs validate ``tools[].function.name`` against
+# ``^[a-zA-Z0-9_-]+$`` (max 64 chars) and reject the whole request with a 422
+# otherwise. The MCP spec lets servers name tools freely -- e.g.
+# ``train.query_train_tickets`` -- so names are rewritten before they reach the
+# model. Only the label changes: the adapter's call closure captured the
+# original MCP name at conversion time, so the server still gets the raw name.
+_INVALID_NAME_CHARS = re.compile(r"[^a-zA-Z0-9_-]")
+MAX_TOOL_NAME_LENGTH = 64
 
 
 def validate_config(transport: str, config: dict[str, Any]) -> None:
@@ -66,13 +77,56 @@ def servers_fingerprint(servers: list[McpServer]) -> str:
     return json.dumps(sorted(server_fingerprint(s) for s in servers))
 
 
+def sanitize_tool_name(name: str) -> str:
+    """Map an MCP tool name onto the OpenAI function-name charset."""
+    return _INVALID_NAME_CHARS.sub("_", name)[:MAX_TOOL_NAME_LENGTH] or "tool"
+
+
+def _dedupe_tool_names(groups: dict[str, list]) -> dict[str, list]:
+    """Sanitize every tool's name, resolving collisions with _2/_3 suffixes.
+
+    Flattened MCP names share one namespace with the platform tools, so both
+    raw duplicates (two servers exposing ``search``) and names that collide
+    only after sanitizing (``a.b`` vs ``a_b``) are suffixed deterministically
+    in server order. Renamed tools are shallow copies, never in-place edits,
+    so cached objects keep their raw names and the result is stable across
+    rebuilds regardless of cache state.
+    """
+    used: set[str] = set()
+    out: dict[str, list] = {}
+    for server, tools in groups.items():
+        renamed = []
+        for tool in tools:
+            base = sanitize_tool_name(tool.name)
+            name, n = base, 2
+            while name in used:
+                suffix = f"_{n}"
+                name = base[: MAX_TOOL_NAME_LENGTH - len(suffix)] + suffix
+                n += 1
+            if name != tool.name:
+                log.info(
+                    "MCP server '%s': tool %r exposed to the model as %r",
+                    server,
+                    tool.name,
+                    name,
+                )
+                tool = tool.model_copy(update={"name": name})
+            used.add(name)
+            renamed.append(tool)
+        out[server] = renamed
+    return out
+
+
 async def load_enabled_tool_groups(servers: list[McpServer]) -> dict[str, list]:
     """Load tools from enabled servers concurrently, grouped by server name;
     a broken server never blocks chat, and slow servers don't stack their
     connect timeouts. Empty groups (unavailable servers) are omitted.
 
     Successful tool lists are cached per server config, so a rebuild reconnects
-    only to servers whose config changed or whose cache entry expired."""
+    only to servers whose config changed or whose cache entry expired. Tool
+    names come back sanitized to the OpenAI charset, deduplicated across all
+    groups, so whatever reads ``tool.name`` downstream (the bound tool list,
+    the prompt section) is consistent by construction."""
 
     async def _load(server: McpServer) -> list:
         # stdio 协议已禁用；库中若有使用它的记录则跳过加载。
@@ -94,7 +148,7 @@ async def load_enabled_tool_groups(servers: list[McpServer]) -> dict[str, list]:
         return tools
 
     groups = await asyncio.gather(*(_load(s) for s in servers))
-    return {s.name: g for s, g in zip(servers, groups) if g}
+    return _dedupe_tool_names({s.name: g for s, g in zip(servers, groups) if g})
 
 
 def _tool_info(tool: Any) -> McpToolInfo:
